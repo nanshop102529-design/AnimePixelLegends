@@ -1,27 +1,73 @@
---[[ 2K | Anime Pixel Legends — Full Hub (TH/EN) ]]
+--[[ 2K | Anime Pixel Legends — Full Hub (TH/EN) | v2 ]]
 if getgenv().TwoK then pcall(getgenv().TwoK.Stop) end
 
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local LP = Players.LocalPlayer
-local Remotes = RS:WaitForChild("Remotes")
+local HttpService = game:GetService("HttpService")
 
-local Hub = { Running = true, Flags = {}, Conns = {}, Status = "idle", Wins = 0, Summons = 0, LastChar = "ashknight" }
+local Hub = {
+    Running = true, Conns = {}, Status = "idle", Wins = 0, Summons = 0,
+    Flags = {
+        Retry = true, Stage = 1, Diff = 1, Chapter = 1, StageInChapter = 1,
+        StageDelay = 3, ModeDelay = 5, SummonAmount = 1, Banner = "AUTO",
+        LastChar = "ashknight", BossIndex = 1, ElemKey = 1,
+    },
+}
 getgenv().TwoK = Hub
 
-local UI = loadstring(game:HttpGet("https://ai.zeinstore.xyz/prism.luau"))()
+local function log(...) print("[2K]", ...) end
+
+-- ================= UI LOAD (มี fallback) =================
+local UI
+do
+    local ok, res = pcall(function()
+        local src = game:HttpGet("https://ai.zeinstore.xyz/prism.luau")
+        local fn = loadstring(src)
+        if not fn then error("loadstring คืนค่า nil") end
+        return fn()
+    end)
+    if ok and type(res) == "table" then
+        UI = res
+    else
+        log("UI load failed:", tostring(res))
+        local sg = Instance.new("ScreenGui")
+        sg.Name = "2K_Error"
+        sg.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+        local fr = Instance.new("Frame")
+        fr.Size = UDim2.fromOffset(320, 130)
+        fr.Position = UDim2.new(0.5, -160, 0.5, -65)
+        fr.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+        fr.Parent = sg
+        local c = Instance.new("UICorner")
+        c.CornerRadius = UDim.new(0, 8)
+        c.Parent = fr
+        local lb = Instance.new("TextLabel")
+        lb.Size = UDim2.new(1, -20, 1, -20)
+        lb.Position = UDim2.fromOffset(10, 10)
+        lb.BackgroundTransparency = 1
+        lb.TextColor3 = Color3.fromRGB(255, 90, 90)
+        lb.Font = Enum.Font.GothamMedium
+        lb.TextSize = 14
+        lb.TextWrapped = true
+        lb.Text = "โหลด UI ไม่สำเร็จ:\n" .. tostring(res)
+        lb.Parent = fr
+        return
+    end
+end
 Hub.UI = UI
 
+local Remotes = RS:WaitForChild("Remotes", 30)
 local okS, Story = pcall(function() return require(RS.Shared.Story) end)
 if not okS then Story = nil end
 
 local function R(n) return Remotes:FindFirstChild(n) end
-local function log(...) print("[2K]", ...) end
 
 -- ================= DATA (GC save table) =================
 local function getData()
     local d = Hub._data
     if type(d) == "table" and rawget(d, "gems") ~= nil then return d end
+    if not getgc then return nil end
     for _, v in ipairs(getgc(true)) do
         if type(v) == "table" and rawget(v, "gems") ~= nil and rawget(v, "team") ~= nil and rawget(v, "story") ~= nil then
             Hub._data = v
@@ -172,7 +218,10 @@ local function modeLoop(flag, starter)
                 while Hub.Running and Hub.Flags[flag] and os.clock() - t0 < 200 do
                     task.wait(0.5)
                     local w = findResult()
-                    if w then closeResult(w) break end
+                    if w then
+                        closeResult(w)
+                        break
+                    end
                 end
                 task.wait(Hub.Flags.ModeDelay or 5)
             else
@@ -214,7 +263,11 @@ end)
 
 modeLoop("Dummy", function()
     local dm = R("Dummy")
-    if dm then inv(dm, "start") else inv(R("Social"), "dummy") end
+    if dm then
+        inv(dm, "start")
+    else
+        inv(R("Social"), "dummy")
+    end
 end)
 
 -- ================= CLAIM LOOP =================
@@ -278,10 +331,7 @@ local function upgradeHeroes()
     end
 end
 
--- ================= SUMMON (FIXED — real signature) =================
--- จับได้จากเกมจริง: Remotes.Roll:InvokeServer(count, banner, paidFlag, lastCharKey, rarityStr)
--- ตัวอย่างที่เกมยิงเอง: Roll:InvokeServer(1, nil, nil, "ashknight", "normal")
--- Free pull: Roll:InvokeServer("pull")  (ใช้สิทธิ์ฟรี 10 ครั้ง/วัน)
+-- ================= SUMMON =================
 local function doSummon(count, free)
     local roll = R("Roll")
     if not roll then return false, "no remote" end
@@ -289,7 +339,10 @@ local function doSummon(count, free)
 
     if free then
         local res = inv(roll, "pull")
-        if res and res.ok then Hub.Summons = Hub.Summons + 10 return true end
+        if res and res.ok then
+            Hub.Summons = Hub.Summons + 10
+            return true
+        end
         return false, tostring(res and res.msg)
     end
 
@@ -356,7 +409,6 @@ end)
 
 -- ================= CONFIG =================
 local CONFIG_FILE = "2k_apl_config.json"
-local HttpService = game:GetService("HttpService")
 
 local function saveConfig()
     local ok = pcall(function() writefile(CONFIG_FILE, HttpService:JSONEncode(Hub.Flags)) end)
@@ -393,7 +445,6 @@ end))
 -- ================= UI =================
 UI:SetTitle("2K | Anime Pixel Legends")
 
--- ---- STAGE ----
 local TStage = UI:Tab("STAGE | ด่าน")
 local S1 = TStage:Section("AUTO STAGE — เล่นด่านอัตโนมัติ")
 S1:Toggle({ Name = "Auto Play All Waves (เล่นทุกเวฟอัตโนมัติ)", Default = false, Callback = function(v) Hub.Flags.StageFarm = v end })
@@ -421,7 +472,6 @@ S1:Button({ Name = "Play Selected Stage Now (เล่นด่านที่�
     UI:Notify({ Title = "2K", Text = (res and res.ok) and ("เริ่มด่าน " .. s) or ("ไม่สำเร็จ: " .. tostring(res and res.msg)), Duration = 3 })
 end })
 
--- ---- OTHER MODES ----
 local TModes = UI:Tab("MODES | โหมดอื่น")
 local S2 = TModes:Section("OTHER MODES — โหมดอื่นๆ")
 S2:Toggle({ Name = "Auto Play Dungeon Solo (ดันเจี้ยนเดี่ยว)", Default = false, Callback = function(v) Hub.Flags.Dungeon = v end })
@@ -442,7 +492,6 @@ S2:Button({ Name = "Auto Farm Boss (ฟาร์มบอสบทที่เ�
     UI:Notify({ Title = "2K", Text = (res and res.ok) and ("ด่านบอส " .. s) or "ไม่สำเร็จ", Duration = 3 })
 end })
 
--- ---- AUTO FARM ----
 local TFarm = UI:Tab("FARM | ฟาร์ม")
 local S3 = TFarm:Section("AUTO FARM — ฟาร์มอัตโนมัติ")
 S3:Toggle({ Name = "Auto Farm Gems (ฟาร์ม gems)", Desc = "ฟาร์มด่านที่ดีที่สุดเพื่อเก็บ gems", Default = false, Callback = function(v)
@@ -456,38 +505,7 @@ S3:Button({ Name = "Show Gems Earned (ดู gems ที่ได้)", Callback
     UI:Notify({ Title = "Gems", Text = d and ("Gems: " .. tostring(d.gems) .. " | ชนะ: " .. Hub.Wins) or "อ่านข้อมูลไม่ได้", Duration = 4 })
 end })
 
--- ---- HEROES ----
 local THero = UI:Tab("HEROES | ฮีโร่")
 local S4 = THero:Section("HERO MANAGEMENT — จัดการฮีโร่")
 S4:Toggle({ Name = "Auto Equip Best Team (จัดทีมเก่งสุด)", Default = false, Callback = function(v)
-    Hub.Flags.AutoTeam = v
-    if v then
-        local ok = equipBest()
-        UI:Notify({ Title = "2K", Text = ok and "จัดทีมเก่งสุดแล้ว" or "จัดทีมไม่สำเร็จ", Duration = 3 })
-    end
-end })
-S4:Toggle({ Name = "Auto Upgrade Heroes (อัปเกรดฮีโร่)", Default = false, Callback = function(v) Hub.Flags.AutoUpgrade = v end })
-S4:Button({ Name = "Equip Best Team Now (จัดทีมเลย)", Callback = function()
-    local ok = equipBest()
-    UI:Notify({ Title = "2K", Text = ok and "จัดทีมเก่งสุดแล้ว" or "จัดทีมไม่สำเร็จ", Duration = 3 })
-end })
-
-task.spawn(function()
-    while Hub.Running do
-        if Hub.Flags.AutoUpgrade then
-            pcall(upgradeHeroes)
-            task.wait(5)
-        else
-            task.wait(0.5)
-        end
-    end
-end)
-
--- ---- SUMMON ----
-local TSum = UI:Tab("SUMMON | สุ่ม")
-local S5 = TSum:Section("SUMMON SYSTEM — ระบบสุ่มฮีโร่")
-S5:Toggle({ Name = "Auto Summon Heroes (สุ่มฮีโร่อัตโนมัติ)", Desc = "เว้นจังหวะ 1.4s กัน rate limit", Default = false, Callback = function(v)
-    Hub.Flags.AutoSummon = v
-    if v then UI:Notify({ Title = "2K", Text = "เริ่มสุ่มอัตโนมัติ", Duration = 2 }) end
-end })
-S5:Dropdown({ Name = "Summon Amount (จำนวนต่อครั้ง)", Options = { "1", "50" }, Default = "1", Callback = function(v) Hub.Flags.SummonAmoun
+    Hub.Fla
